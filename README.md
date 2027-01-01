@@ -22,8 +22,10 @@ se a pessoa trocar de celular ou limpar os dados do navegador, os registros some
 - **Foto do prato por IA não funciona** nesta versão (precisaria de um serviço de IA
   com chave própria). O lançamento de alimentos é manual, por busca de alimentos
   brasileiros em gramas ou lançamento livre.
-- **Importação de treino** aceita arquivos de texto, CSV e JSON lidos no aparelho.
-  PDF e foto da ficha não são lidos nesta versão.
+- **Importação de treino** aceita PDF (com texto selecionável), texto, CSV e JSON,
+  lidos no aparelho. PDFs escaneados / foto da ficha não são lidos (sem OCR).
+  A leitura de PDF usa o [pdf.js](https://mozilla.github.io/pdf.js/) da Mozilla,
+  incluído localmente em `vendor/pdfjs/` (sem CDN).
 - Sem sincronização entre aparelhos: cada navegador tem seus próprios dados.
 
 ## Como publicar na Vercel
