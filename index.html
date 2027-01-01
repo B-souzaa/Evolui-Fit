@@ -31,7 +31,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica N
 .bg i:nth-child(1){width:340px;height:340px;background:#37b6ff;top:-90px;right:-70px}
 .bg i:nth-child(2){width:300px;height:300px;background:#0a84ff;bottom:6%;left:-110px;opacity:.55}
 .bg i:nth-child(3){width:200px;height:200px;background:#9fe3ff;top:42%;right:-60px;opacity:.6}
-.wrap{max-width:760px;margin:0 auto;padding:18px 16px calc(112px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+ html{scroll-padding-bottom:calc(112px + env(safe-area-inset-bottom,0px))}
+ .wrap{max-width:760px;margin:0 auto;padding:18px 16px calc(112px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
 .card{background:var(--glass);border:1px solid var(--line);border-radius:26px;padding:18px;
   backdrop-filter:blur(22px) saturate(1.6);-webkit-backdrop-filter:blur(22px) saturate(1.6);
   box-shadow:var(--shadow);margin-bottom:14px}
@@ -711,8 +712,12 @@ function parseImport(text,filename){
   var title=filename.replace(/\.[^.]+$/,"").replace(/[-_]+/g," ").trim()||"Meu treino";
   var lines=[];
   var trimmed=text.trim();
+  var data=null;
   if(trimmed.charAt(0)==="{"||trimmed.charAt(0)==="["){
-    var data=JSON.parse(trimmed);
+    /* "[Treino A]" numa ficha .txt também começa com colchete — só trata como JSON se for JSON válido */
+    try{data=JSON.parse(trimmed);}catch(e){if(/\.json$/i.test(filename))throw e;}
+  }
+  if(data&&typeof data==="object"){
     var arr=Array.isArray(data)?data:(data.exercises||data.exercicios||[]);
     if(!Array.isArray(data)&&(data.title||data.titulo||data.nome))title=data.title||data.titulo||data.nome;
     arr.forEach(function(it){
@@ -724,7 +729,10 @@ function parseImport(text,filename){
     return{title:title,lines:lines};
   }
   var fromPdf=/\.pdf$/i.test(filename);
+  var titleFromHeader=false;
   text.split(/\r?\n/).forEach(function(raw){
+    var header=raw.trim().match(/^\[\s*([^\]]+?)\s*\]$/);
+    if(header){if(!titleFromHeader){title=header[1];titleFromHeader=true;}return;}
     var line=raw.trim().replace(/^(?:[-•*·▪►]|\d{1,2}\s*[.)-]|\d{1,2}\s*;)\s*/,"").trim();
     if(!line||!/[a-zA-ZÀ-ú]/.test(line))return;
     if(/^(exerc|nome|treino)\b/i.test(line)&&/[;,]/.test(line))return; /* cabeçalho CSV */
@@ -826,7 +834,7 @@ function closeModal(){$("overlay").innerHTML=""}
 document.addEventListener("click",function(ev){
   var el=ev.target.closest("[data-act]");if(!el)return;
   var act=el.getAttribute("data-act"), id=el.getAttribute("data-id");
-  if(act==="tab"){tab=id;viewingSession=false;render();}
+  if(act==="tab"){tab=id;viewingSession=false;mealEditId=null;render();}
   else if(act==="continue"){if(session){viewingSession=true;render();}}
   else if(act==="start"){startWorkout(id);}
   else if(act==="editname"){askName(false);}
@@ -840,10 +848,10 @@ document.addEventListener("click",function(ev){
     if(foodSel==null){toast("Busque e toque em um alimento primeiro.");return;}
     var f=FOODS[foodSel], grams=num($("foodgrams").value);
     if(grams<=0){toast("Informe a quantidade em gramas.");return;}
-    var kk=grams/100;
-    S.meals.push({id:uid(),date:dkey(),type:$("foodmeal").value,name:f[0],grams:grams,
+    var kk=grams/100, mealType=$("foodmeal").value;
+    S.meals.push({id:uid(),date:dkey(),type:mealType,name:f[0],grams:grams,
       kcal:Math.round(f[1]*kk),p:Math.round(f[2]*kk*10)/10,c:Math.round(f[3]*kk*10)/10,f:Math.round(f[4]*kk*10)/10});
-    save();render();toast(f[0]+" adicionado a "+mealLabel($("foodmeal")?$("foodmeal").value:"")+".");
+    save();render();toast(f[0]+" adicionado a "+mealLabel(mealType)+".");
   }
   else if(act==="addfree"){
     var name=$("free-name").value.trim(), kcal=num($("free-kcal").value);
