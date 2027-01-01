@@ -31,7 +31,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica N
 .bg i:nth-child(1){width:340px;height:340px;background:#37b6ff;top:-90px;right:-70px}
 .bg i:nth-child(2){width:300px;height:300px;background:#0a84ff;bottom:6%;left:-110px;opacity:.55}
 .bg i:nth-child(3){width:200px;height:200px;background:#9fe3ff;top:42%;right:-60px;opacity:.6}
-.wrap{max-width:760px;margin:0 auto;padding:18px 16px calc(112px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+ html{scroll-padding-bottom:calc(112px + env(safe-area-inset-bottom,0px))}
+ .wrap{max-width:760px;margin:0 auto;padding:18px 16px calc(112px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
 .card{background:var(--glass);border:1px solid var(--line);border-radius:26px;padding:18px;
   backdrop-filter:blur(22px) saturate(1.6);-webkit-backdrop-filter:blur(22px) saturate(1.6);
   box-shadow:var(--shadow);margin-bottom:14px}
@@ -368,11 +369,11 @@ function vTreinos(){
     }).join("");
   }
   h+='<section class="card"><h2>Importar arquivo de treino</h2>'+
-    '<p class="sub">Envie um arquivo <b>.txt</b>, <b>.csv</b> ou <b>.json</b> com os exercícios. A leitura acontece no seu aparelho e você confere e edita antes de salvar. PDF e foto da ficha não são lidos nesta versão — copie os exercícios para um arquivo de texto ou CSV.</p>'+
+    '<p class="sub">Envie a ficha em <b>PDF</b> ou um arquivo <b>.txt</b>, <b>.csv</b> ou <b>.json</b> com os exercícios. A leitura acontece no seu aparelho e você confere e edita antes de salvar.</p>'+
     '<div style="height:12px"></div><label for="impfile">Arquivo do treino</label>'+
-    '<input type="file" id="impfile" accept=".txt,.csv,.json,text/plain,text/csv,application/json">'+
-    '<p class="small" style="margin-top:8px">Exemplo de linha: <i>Agachamento; 4; 8-12; 30 kg</i> — ou só o nome do exercício, um por linha.</p>'+
-    '<div id="imppreview"></div></section>';
+    '<input type="file" id="impfile" accept=".pdf,.txt,.csv,.json,application/pdf,text/plain,text/csv,application/json">'+
+    '<p class="small" style="margin-top:8px">Exemplo de linha: <i>Agachamento; 4; 8-12; 30 kg</i> ou <i>Supino reto 4x10 20kg</i> — ou só o nome do exercício, um por linha. PDFs escaneados (foto da ficha) não têm texto para ler.</p>'+
+    '<div id="imppreview" aria-live="polite"></div></section>';
   return h;
 }
 /* ============ Semana (só treinos feitos/em andamento) ============ */
@@ -711,8 +712,12 @@ function parseImport(text,filename){
   var title=filename.replace(/\.[^.]+$/,"").replace(/[-_]+/g," ").trim()||"Meu treino";
   var lines=[];
   var trimmed=text.trim();
+  var data=null;
   if(trimmed.charAt(0)==="{"||trimmed.charAt(0)==="["){
-    var data=JSON.parse(trimmed);
+    /* "[Treino A]" numa ficha .txt também começa com colchete — só trata como JSON se for JSON válido */
+    try{data=JSON.parse(trimmed);}catch(e){if(/\.json$/i.test(filename))throw e;}
+  }
+  if(data&&typeof data==="object"){
     var arr=Array.isArray(data)?data:(data.exercises||data.exercicios||[]);
     if(!Array.isArray(data)&&(data.title||data.titulo||data.nome))title=data.title||data.titulo||data.nome;
     arr.forEach(function(it){
@@ -723,20 +728,84 @@ function parseImport(text,filename){
     });
     return{title:title,lines:lines};
   }
+  var fromPdf=/\.pdf$/i.test(filename);
+  var titleFromHeader=false;
   text.split(/\r?\n/).forEach(function(raw){
-    var line=raw.trim().replace(/^[-•*\d.)\s]+/,"");
-    if(!line)return;
+    var header=raw.trim().match(/^\[\s*([^\]]+?)\s*\]$/);
+    if(header){if(!titleFromHeader){title=header[1];titleFromHeader=true;}return;}
+    var line=raw.trim().replace(/^(?:[-•*·▪►]|\d{1,2}\s*[.)-]|\d{1,2}\s*;)\s*/,"").trim();
+    if(!line||!/[a-zA-ZÀ-ú]/.test(line))return;
     if(/^(exerc|nome|treino)\b/i.test(line)&&/[;,]/.test(line))return; /* cabeçalho CSV */
+    if(fromPdf&&isPdfNoise(line))return;
     if(/[;,]/.test(line)){
-      var parts=line.split(/[;,]/).map(function(x){return x.trim()});
-      if(parts[0])lines.push(parts.slice(0,4).join("; "));
+      var parts=line.split(/[;,]/).map(function(x){return x.trim()}).filter(function(x){return x!==""});
+      if(!parts[0])return;
+      if(/^\d+$/.test(parts[0])&&parts.length>1)parts.shift();
+      var sx=(parts[1]||"").match(/^(\d+)\s*[x×]\s*(.+)$/i);
+      if(sx)parts.splice(1,1,sx[1],sx[2].trim());
+      lines.push(parts.slice(0,4).join("; "));
       return;
     }
     var m=line.match(/^(.*?)\s*[-–:]\s*(\d+)\s*[x×]\s*([\d–\-a-zA-Z ]+?)(?:\s*[-–]\s*(.+))?$/);
     if(m){lines.push([m[1].trim(),m[2],m[3].trim(),(m[4]||"").trim()].join("; "));return;}
+    var m2=line.match(/^(.*?[a-zA-ZÀ-ú)])\s+(\d+)\s*[x×]\s*(\d+(?:\s*(?:a|-|–)\s*\d+)?)\s*(.*)$/i);
+    if(m2){lines.push([m2[1].trim(),m2[2],m2[3].replace(/\s+/g,""),m2[4].replace(/^[-–]\s*/,"").trim()].join("; "));return;}
+    if(fromPdf&&line.length>60)return;
     lines.push(line+"; 3; 10; ");
   });
   return{title:title,lines:lines};
+}
+function isPdfNoise(line){
+  if(/^(aluno|aluna|nome|professor|professora|personal|instrutor|data|validade|in[ií]cio|objetivo|observa|obs\b|academia|ficha|cref|telefone|tel\b|whats|e-?mail|p[aá]gina|assinatura|frequ[eê]ncia|divis[aã]o)/i.test(line))return true;
+  if(/^(treino|dia|ficha)\s*[a-e1-7]?\s*[:\-–]?\s*$/i.test(line))return true;
+  if(/^(exerc[ií]cios?|s[eé]ries|reps?|repeti[cç][oõ]es|carga|descanso|intervalo)(\s*;\s*(s[eé]ries|reps?|repeti[cç][oõ]es|carga|descanso|intervalo|obs.*))*\s*$/i.test(line))return true;
+  return false;
+}
+var pdfjsPromise=null;
+function loadPdfjs(){
+  if(!pdfjsPromise){
+    pdfjsPromise=import("/vendor/pdfjs/pdf.min.mjs").then(function(lib){
+      lib.GlobalWorkerOptions.workerSrc="/vendor/pdfjs/pdf.worker.min.mjs";
+      return lib;
+    }).catch(function(e){pdfjsPromise=null;throw e;});
+  }
+  return pdfjsPromise;
+}
+function pdfToText(buffer){
+  return loadPdfjs().then(function(lib){
+    return lib.getDocument({data:new Uint8Array(buffer),isEvalSupported:false}).promise;
+  }).then(function(doc){
+    var pages=[];
+    for(var i=1;i<=doc.numPages;i++)pages.push(doc.getPage(i).then(function(p){return p.getTextContent()}));
+    return Promise.all(pages);
+  }).then(function(contents){
+    return contents.map(pageLines).join("\n");
+  });
+}
+function pageLines(content){
+  var items=content.items.filter(function(it){return it.str&&it.str.trim()}).map(function(it){
+    var h=Math.abs(it.transform[3])||Math.abs(it.height)||10;
+    return{s:it.str,x:it.transform[4],y:it.transform[5],w:it.width||0,h:h};
+  });
+  items.sort(function(a,b){return Math.abs(b.y-a.y)>Math.min(a.h,b.h)*0.5?b.y-a.y:a.x-b.x});
+  var rows=[];
+  items.forEach(function(it){
+    var row=rows[rows.length-1];
+    if(row&&Math.abs(row.y-it.y)<=Math.min(row.h,it.h)*0.5)row.items.push(it);
+    else rows.push({y:it.y,h:it.h,items:[it]});
+  });
+  return rows.map(function(row){
+    row.items.sort(function(a,b){return a.x-b.x});
+    var out="",prev=null;
+    row.items.forEach(function(it){
+      if(prev){
+        var gap=it.x-(prev.x+prev.w);
+        out+=gap>prev.h*1.5?"; ":(gap>prev.h*0.15&&!/\s$/.test(out)&&!/^\s/.test(it.s)?" ":"");
+      }
+      out+=it.s;prev=it;
+    });
+    return out.replace(/\s+/g," ").trim();
+  }).join("\n");
 }
 function showImportPreview(parsed){
   var box=$("imppreview");if(!box)return;
@@ -765,7 +834,7 @@ function closeModal(){$("overlay").innerHTML=""}
 document.addEventListener("click",function(ev){
   var el=ev.target.closest("[data-act]");if(!el)return;
   var act=el.getAttribute("data-act"), id=el.getAttribute("data-id");
-  if(act==="tab"){tab=id;viewingSession=false;render();}
+  if(act==="tab"){tab=id;viewingSession=false;mealEditId=null;render();}
   else if(act==="continue"){if(session){viewingSession=true;render();}}
   else if(act==="start"){startWorkout(id);}
   else if(act==="editname"){askName(false);}
@@ -779,10 +848,10 @@ document.addEventListener("click",function(ev){
     if(foodSel==null){toast("Busque e toque em um alimento primeiro.");return;}
     var f=FOODS[foodSel], grams=num($("foodgrams").value);
     if(grams<=0){toast("Informe a quantidade em gramas.");return;}
-    var kk=grams/100;
-    S.meals.push({id:uid(),date:dkey(),type:$("foodmeal").value,name:f[0],grams:grams,
+    var kk=grams/100, mealType=$("foodmeal").value;
+    S.meals.push({id:uid(),date:dkey(),type:mealType,name:f[0],grams:grams,
       kcal:Math.round(f[1]*kk),p:Math.round(f[2]*kk*10)/10,c:Math.round(f[3]*kk*10)/10,f:Math.round(f[4]*kk*10)/10});
-    save();render();toast(f[0]+" adicionado a "+mealLabel($("foodmeal")?$("foodmeal").value:"")+".");
+    save();render();toast(f[0]+" adicionado a "+mealLabel(mealType)+".");
   }
   else if(act==="addfree"){
     var name=$("free-name").value.trim(), kcal=num($("free-kcal").value);
@@ -859,8 +928,23 @@ document.addEventListener("click",function(ev){
 document.addEventListener("change",function(ev){
   if(ev.target.id!=="impfile")return;
   var file=ev.target.files&&ev.target.files[0];if(!file)return;
+  var isPdf=/\.pdf$/i.test(file.name)||file.type==="application/pdf";
+  if(isPdf){
+    var pdfName=/\.pdf$/i.test(file.name)?file.name:file.name+".pdf";
+    $("imppreview").innerHTML='<p class="small" style="margin-top:10px">Lendo o PDF…</p>';
+    file.arrayBuffer().then(pdfToText).then(function(text){
+      if(!text.replace(/\s/g,"")){
+        $("imppreview").innerHTML='<p class="small" style="margin-top:10px">Esse PDF não tem texto selecionável (parece uma foto ou digitalização). Peça a ficha em PDF gerado pelo computador ou digite os exercícios num arquivo de texto.</p>';return;
+      }
+      showImportPreview(parseImport(text,pdfName));
+    }).catch(function(e){
+      var msg=e&&e.name==="PasswordException"?"Esse PDF é protegido por senha. Remova a senha e tente de novo.":"Não consegui ler esse PDF. Confira se o arquivo abre normalmente e tente de novo.";
+      $("imppreview").innerHTML='<p class="small" style="margin-top:10px">'+msg+'</p>';
+    });
+    return;
+  }
   if(!/\.(txt|csv|json)$/i.test(file.name)){
-    $("imppreview").innerHTML='<p class="small" style="margin-top:10px">Formato não lido nesta versão. Envie .txt, .csv ou .json (PDF e foto ficam de fora).</p>';return;
+    $("imppreview").innerHTML='<p class="small" style="margin-top:10px">Formato não lido nesta versão. Envie PDF, .txt, .csv ou .json.</p>';return;
   }
   var reader=new FileReader();
   reader.onload=function(){
